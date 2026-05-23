@@ -11,6 +11,7 @@ from graphify.serve import (
     _pick_seeds,
     _bfs,
     _dfs,
+    _find_node,
     _filter_graph_by_context,
     _infer_context_filters,
     _query_terms,
@@ -80,9 +81,24 @@ def test_score_nodes_source_file_partial():
     assert "n2" in nids
 
 
+def test_score_nodes_ignores_trailing_punctuation():
+    G = _make_graph()
+    scored = _score_nodes(G, ["extract?"])
+    assert scored[0][1] == "n1"
+
+
+def test_find_node_ignores_trailing_punctuation():
+    G = _make_graph()
+    assert _find_node(G, "extract?") == ["n1"]
+
+
 def test_query_terms_filters_only_short_english_terms():
     terms = _query_terms("前端 dependency 依赖 install 安装 to of 包管理器 项目约定 a前")
     assert terms == ["前端", "dependency", "依赖", "install", "安装", "包管理器", "项目约定", "a前"]
+
+
+def test_query_terms_strips_search_punctuation():
+    assert _query_terms("what calls extract?") == ["what", "calls", "extract"]
 
 
 def test_query_graph_text_keeps_short_non_english_terms():
@@ -196,11 +212,17 @@ def test_query_graph_text_heuristic_context_filter_changes_traversal():
     assert "build" not in text
 
 
+def test_query_graph_text_ignores_question_punctuation():
+    G = _make_graph()
+    text = _query_graph_text(G, "what calls extract?", mode="bfs", depth=2, token_budget=2000)
+    assert "Start: ['extract']" in text
+
+
 # --- _load_graph ---
 
 def test_load_graph_roundtrip(tmp_path):
     G = _make_graph()
-    data = json_graph.node_link_data(G, edges="links")
+    data = json_graph.node_link_data(G)
     p = tmp_path / "graph.json"
     p.write_text(json.dumps(data))
     G2 = _load_graph(str(p))
@@ -217,7 +239,7 @@ def test_load_graph_missing_file(tmp_path):
 def test_load_graph_rejects_oversized_file(monkeypatch, tmp_path, capsys):
     # #F4: oversized graph.json must fail fast (SystemExit) with a clear error.
     G = _make_graph()
-    data = json_graph.node_link_data(G, edges="links")
+    data = json_graph.node_link_data(G)
     p = tmp_path / "graph.json"
     p.write_text(json.dumps(data))
     monkeypatch.setattr("graphify.security._MAX_GRAPH_FILE_BYTES", 16)
@@ -231,7 +253,7 @@ def test_load_graph_rejects_oversized_file(monkeypatch, tmp_path, capsys):
 def test_load_graph_accepts_under_cap(monkeypatch, tmp_path):
     # Verifies the cap path does not regress the normal load.
     G = _make_graph()
-    data = json_graph.node_link_data(G, edges="links")
+    data = json_graph.node_link_data(G)
     p = tmp_path / "graph.json"
     p.write_text(json.dumps(data))
     # Cap well above the actual file size — load proceeds.
@@ -247,7 +269,7 @@ def _write_graph(path, nodes: list[str]) -> None:
     G = nx.DiGraph()
     for n in nodes:
         G.add_node(n, label=n, community=0)
-    data = json_graph.node_link_data(G, edges="links")
+    data = json_graph.node_link_data(G)
     path.write_text(json.dumps(data), encoding="utf-8")
 
 
